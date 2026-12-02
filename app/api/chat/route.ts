@@ -38,38 +38,38 @@ export async function POST(req: NextRequest) {
 
       if (!/^https?:\/\/.+/.test(kaggleUrl)) {
         return Response.json(
-          {
-            error:
-              "Please enter your Kaggle Cloudflare Tunnel URL (e.g. https://xxxx.trycloudflare.com).",
-          },
-          { status: 400 }
+          { error: "Kaggle GPU server is currently offline." },
+          { status: 503 }
         );
       }
 
-      const upstream = await fetch(`${kaggleUrl}/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages }),
-      });
+      try {
+        const upstream = await fetch(`${kaggleUrl}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages }),
+          signal: AbortSignal.timeout(15000),
+        });
 
-      if (!upstream.ok || !upstream.body) {
-        const errText = await upstream.text().catch(() => "");
+        if (!upstream.ok || !upstream.body) {
+          return Response.json(
+            { error: "Kaggle GPU server is currently offline." },
+            { status: 503 }
+          );
+        }
+
+        return new Response(upstream.body, {
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "no-cache",
+          },
+        });
+      } catch {
         return Response.json(
-          {
-            error:
-              errText ||
-              `Kaggle GPU server returned status ${upstream.status}. Make sure your Kaggle notebook is still running.`,
-          },
-          { status: 502 }
+          { error: "Kaggle GPU server is currently offline." },
+          { status: 503 }
         );
       }
-
-      return new Response(upstream.body, {
-        headers: {
-          "Content-Type": "text/plain; charset=utf-8",
-          "Cache-Control": "no-cache",
-        },
-      });
     }
 
     const apiKey = process.env.GEMINI_API_KEY?.trim();

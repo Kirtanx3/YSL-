@@ -23,6 +23,11 @@ export default function Home() {
   const [input, setInput] = useState("");
   const [model, setModel] = useState(MODELS[0].id);
   const [kaggleUrl, setKaggleUrl] = useState("");
+  const [showUrlInput, setShowUrlInput] = useState(false);
+  const [kaggleStatus, setKaggleStatus] = useState<
+    "idle" | "checking" | "online" | "offline"
+  >("idle");
+  const [kaggleModelName, setKaggleModelName] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -31,6 +36,33 @@ export default function Home() {
     const saved = localStorage.getItem("ysl_kaggle_url");
     if (saved) setKaggleUrl(saved);
   }, []);
+
+  async function checkKaggleStatus(urlOverride?: string) {
+    setKaggleStatus("checking");
+    try {
+      const targetUrl = (urlOverride ?? kaggleUrl).trim();
+      const query = targetUrl ? `?url=${encodeURIComponent(targetUrl)}` : "";
+      const res = await fetch(`/api/kaggle-status${query}`);
+      const data = await res.json();
+      if (data?.online) {
+        setKaggleStatus("online");
+        setKaggleModelName(data.model || null);
+      } else {
+        setKaggleStatus("offline");
+        setKaggleModelName(null);
+      }
+    } catch {
+      setKaggleStatus("offline");
+      setKaggleModelName(null);
+    }
+  }
+
+  useEffect(() => {
+    if (model === "kaggle-gpu") {
+      checkKaggleStatus();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -150,24 +182,67 @@ export default function Home() {
         </div>
         {model === "kaggle-gpu" && (
           <div className="border-t border-zinc-800/80 bg-zinc-900/60">
-            <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 px-4 py-2 text-xs">
-              <span className="font-medium text-zinc-300">
-                Kaggle Tunnel URL:
-              </span>
-              <input
-                type="url"
-                value={kaggleUrl}
-                onChange={(e) => {
-                  setKaggleUrl(e.target.value);
-                  localStorage.setItem("ysl_kaggle_url", e.target.value);
-                }}
-                placeholder="Optional (uses server KAGGLE_API_URL if blank)"
-                className="min-w-[240px] flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-indigo-500"
-              />
-              <span className="text-zinc-500">
-                Run <code>kaggle_hf_server.py</code> on Kaggle
-              </span>
+            <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs">
+              <div className="flex items-center gap-2">
+                {kaggleStatus === "checking" && (
+                  <span className="text-zinc-400">
+                    Checking Kaggle GPU server...
+                  </span>
+                )}
+                {kaggleStatus === "online" && (
+                  <span className="flex items-center gap-1.5 text-emerald-400">
+                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                    Server is online
+                    {kaggleModelName ? ` (${kaggleModelName})` : ""}
+                  </span>
+                )}
+                {kaggleStatus === "offline" && (
+                  <span className="flex items-center gap-1.5 text-amber-400">
+                    <span className="h-2 w-2 rounded-full bg-amber-400" />
+                    Server is offline
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => checkKaggleStatus()}
+                  className="rounded-md border border-zinc-700 px-2 py-0.5 text-zinc-300 hover:bg-zinc-800"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowUrlInput((v) => !v)}
+                  className="text-zinc-400 hover:text-zinc-200"
+                >
+                  {showUrlInput ? "Hide URL" : "Custom URL"}
+                </button>
+              </div>
             </div>
+
+            {showUrlInput && (
+              <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 pb-2 text-xs">
+                <input
+                  type="url"
+                  value={kaggleUrl}
+                  onChange={(e) => {
+                    setKaggleUrl(e.target.value);
+                    localStorage.setItem("ysl_kaggle_url", e.target.value);
+                  }}
+                  placeholder="Optional: paste new https://....trycloudflare.com URL"
+                  className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => checkKaggleStatus(kaggleUrl)}
+                  className="rounded-lg bg-indigo-600 px-2.5 py-1 font-medium text-white hover:bg-indigo-500"
+                >
+                  Connect
+                </button>
+              </div>
+            )}
           </div>
         )}
       </header>
