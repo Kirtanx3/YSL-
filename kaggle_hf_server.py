@@ -116,19 +116,31 @@ threading.Thread(
 time.sleep(2)
 
 if NGROK_AUTHTOKEN.strip():
-    from pyngrok import ngrok
+    from pyngrok import conf, ngrok
 
     ngrok.set_auth_token(NGROK_AUTHTOKEN.strip())
-    connect_kwargs = {"addr": PORT}
-    if NGROK_DOMAIN.strip():
-        connect_kwargs["domain"] = NGROK_DOMAIN.strip()
-    tunnel_url = ngrok.connect(**connect_kwargs).public_url
+    ngrok_bin = conf.get_default().ngrok_path
+    domain = NGROK_DOMAIN.strip().removeprefix("https://").removeprefix("http://").strip("/")
+    cmd = [ngrok_bin, "http", str(PORT), "--log", "stdout"]
+    if domain:
+        cmd.extend(["--url", f"https://{domain}"])
+        tunnel_url = f"https://{domain}"
+    else:
+        tunnel_url = None
+
     print("\n" + "=" * 60, flush=True)
     print("KAGGLE GPU SERVER IS LIVE (PERMANENT NGROK URL)!", flush=True)
-    print("Your URL:", tunnel_url, flush=True)
+    if tunnel_url:
+        print("Your URL:", tunnel_url, flush=True)
     print("=" * 60 + "\n", flush=True)
-    while True:
-        time.sleep(60)
+
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    for line in proc.stdout:
+        if not tunnel_url:
+            m = re.search(r"url=(https://[^\s]+)", line)
+            if m:
+                tunnel_url = m.group(1)
+                print("Your URL:", tunnel_url, flush=True)
 else:
     if not os.path.exists("/tmp/cloudflared") or os.path.getsize("/tmp/cloudflared") == 0:
         os.system(
