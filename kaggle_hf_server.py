@@ -17,12 +17,8 @@ import subprocess
 import threading
 import time
 
-# Install required packages & cloudflared inside Kaggle
-os.system("pip install -q fastapi uvicorn transformers accelerate torch")
-if not os.path.exists("/tmp/cloudflared") or os.path.getsize("/tmp/cloudflared") == 0:
-    os.system(
-        "curl -fsSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x /tmp/cloudflared"
-    )
+# Install required packages & tunnel tools inside Kaggle
+os.system("pip install -q fastapi uvicorn transformers accelerate torch pyngrok")
 
 import torch
 import uvicorn
@@ -38,6 +34,12 @@ from transformers import AutoModelForCausalLM, AutoTokenizer, TextIteratorStream
 #   "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B"
 #   "mistralai/Mistral-7B-Instruct-v0.3"
 MODEL_ID = "Qwen/Qwen2.5-3B-Instruct"
+
+# Optional: For a PERMANENT URL that never changes on Kaggle restarts (100% Free):
+# 1. Sign up at https://ngrok.com -> Copy your Authtoken
+# 2. Go to Cloud Edge -> Domains -> Claim your 1 free static domain (e.g. "my-ai.ngrok-free.app")
+NGROK_AUTHTOKEN = ""
+NGROK_DOMAIN = ""
 
 print(f"Loading {MODEL_ID} onto Kaggle GPU...")
 tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
@@ -113,20 +115,39 @@ threading.Thread(
 
 time.sleep(2)
 
-# Start free Cloudflare Tunnel and print the public URL
-print(f"Starting Cloudflare Tunnel on port {PORT}...", flush=True)
-tunnel = subprocess.Popen(
-    ["/tmp/cloudflared", "tunnel", "--url", f"http://127.0.0.1:{PORT}"],
-    stdout=subprocess.PIPE,
-    stderr=subprocess.STDOUT,
-    text=True,
-    bufsize=1,
-)
+if NGROK_AUTHTOKEN.strip():
+    from pyngrok import ngrok
 
-for line in tunnel.stdout:
-    match = re.search(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com", line)
-    if match:
-        print("\n" + "=" * 60, flush=True)
-        print("KAGGLE GPU SERVER IS LIVE!", flush=True)
-        print("Copy this URL into YSL Cloud AI:", match.group(0), flush=True)
-        print("=" * 60 + "\n", flush=True)
+    ngrok.set_auth_token(NGROK_AUTHTOKEN.strip())
+    connect_kwargs = {"addr": PORT}
+    if NGROK_DOMAIN.strip():
+        connect_kwargs["domain"] = NGROK_DOMAIN.strip()
+    tunnel_url = ngrok.connect(**connect_kwargs).public_url
+    print("\n" + "=" * 60, flush=True)
+    print("KAGGLE GPU SERVER IS LIVE (PERMANENT NGROK URL)!", flush=True)
+    print("Your URL:", tunnel_url, flush=True)
+    print("=" * 60 + "\n", flush=True)
+    while True:
+        time.sleep(60)
+else:
+    if not os.path.exists("/tmp/cloudflared") or os.path.getsize("/tmp/cloudflared") == 0:
+        os.system(
+            "curl -fsSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x /tmp/cloudflared"
+        )
+    # Start free Cloudflare Tunnel and print the public URL
+    print(f"Starting Cloudflare Tunnel on port {PORT}...", flush=True)
+    tunnel = subprocess.Popen(
+        ["/tmp/cloudflared", "tunnel", "--url", f"http://127.0.0.1:{PORT}"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+
+    for line in tunnel.stdout:
+        match = re.search(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com", line)
+        if match:
+            print("\n" + "=" * 60, flush=True)
+            print("KAGGLE GPU SERVER IS LIVE!", flush=True)
+            print("Copy this URL into YSL Cloud AI:", match.group(0), flush=True)
+            print("=" * 60 + "\n", flush=True)

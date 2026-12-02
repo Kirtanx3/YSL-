@@ -46,7 +46,10 @@ export async function POST(req: NextRequest) {
       try {
         const upstream = await fetch(`${kaggleUrl}/chat`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "ngrok-skip-browser-warning": "true",
+          },
           body: JSON.stringify({ messages }),
           signal: AbortSignal.timeout(15000),
         });

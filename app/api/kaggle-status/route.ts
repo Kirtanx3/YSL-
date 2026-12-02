@@ -11,6 +11,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const res = await fetch(`${kaggleUrl}/health`, {
+      headers: { "ngrok-skip-browser-warning": "true" },
       signal: AbortSignal.timeout(3500),
       cache: "no-store",
     });
