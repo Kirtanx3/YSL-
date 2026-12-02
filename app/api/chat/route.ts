@@ -1,0 +1,135 @@
+import { GoogleGenAI } from "@google/genai";
+import { NextRequest } from "next/server";
+
+const ALLOWED_MODELS = new Set([
+  "gemma-4-26b-a4b-it",
+  "kaggle-gpu",
+]);
+
+interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const messages: ChatMessage[] = Array.isArray(body?.messages)
+      ? body.messages
+      : [];
+    const requestedModel =
+      typeof body?.model === "string" && ALLOWED_MODELS.has(body.model)
+        ? body.model
+        : "gemma-4-26b-a4b-it";
+
+    if (messages.length === 0) {
+      return Response.json(
+        { error: "Please provide at least one message." },
+        { status: 400 }
+      );
+    }
+
+    if (requestedModel === "kaggle-gpu") {
+      const rawUrl =
+        (typeof body?.kaggleUrl === "string" ? body.kaggleUrl : "") ||
+        process.env.KAGGLE_API_URL ||
+        "";
+      const kaggleUrl = rawUrl.trim().replace(/\/+$/, "");
+
+      if (!/^https?:\/\/.+/.test(kaggleUrl)) {
+        return Response.json(
+          {
+            error:
+              "Please enter your Kaggle Cloudflare Tunnel URL (e.g. https://xxxx.trycloudflare.com).",
+          },
+          { status: 400 }
+        );
+      }
+
+      const upstream = await fetch(`${kaggleUrl}/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages }),
+      });
+
+      if (!upstream.ok || !upstream.body) {
+        const errText = await upstream.text().catch(() => "");
+        return Response.json(
+          {
+            error:
+              errText ||
+              `Kaggle GPU server returned status ${upstream.status}. Make sure your Kaggle notebook is still running.`,
+          },
+          { status: 502 }
+        );
+      }
+
+      return new Response(upstream.body, {
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "no-cache",
+        },
+      });
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      return Response.json(
+        {
+          error:
+            "GEMINI_API_KEY is not set. Add your free Google AI Studio key to .env.local and restart the server.",
+        },
+        { status: 500 }
+      );
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+
+    const contents = messages.map((m) => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }],
+    }));
+
+    const isGemini = requestedModel.startsWith("gemini-");
+    const responseStream = await ai.models.generateContentStream({
+      model: requestedModel,
+      contents,
+      ...(isGemini
+        ? {
+            config: {
+              systemInstruction:
+                "You are a helpful, concise AI assistant running on the cloud.",
+            },
+          }
+        : {}),
+    });
+
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      async start(controller) {
+        try {
+          for await (const chunk of responseStream) {
+            const text = chunk.text;
+            if (text) {
+              controller.enqueue(encoder.encode(text));
+            }
+          }
+          controller.close();
+        } catch (err) {
+          controller.error(err);
+        }
+      },
+    });
+
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-cache",
+      },
+    });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : "Failed to generate response.";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
