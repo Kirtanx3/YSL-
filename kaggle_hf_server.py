@@ -116,10 +116,12 @@ threading.Thread(
 time.sleep(2)
 
 if NGROK_AUTHTOKEN.strip():
-    from pyngrok import conf, ngrok
+    from pyngrok import conf, process
 
-    ngrok.set_auth_token(NGROK_AUTHTOKEN.strip())
-    ngrok_bin = conf.get_default().ngrok_path
+    pyngrok_config = conf.get_default()
+    if not os.path.exists(pyngrok_config.ngrok_path):
+        process.install_ngrok(pyngrok_config)
+    ngrok_bin = pyngrok_config.ngrok_path
     domain = NGROK_DOMAIN.strip().removeprefix("https://").removeprefix("http://").strip("/")
     cmd = [ngrok_bin, "http", str(PORT), "--log", "stdout"]
     if domain:
@@ -134,7 +136,8 @@ if NGROK_AUTHTOKEN.strip():
         print("Your URL:", tunnel_url, flush=True)
     print("=" * 60 + "\n", flush=True)
 
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    env = {**os.environ, "NGROK_AUTHTOKEN": NGROK_AUTHTOKEN.strip()}
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
     for line in proc.stdout:
         if not tunnel_url:
             m = re.search(r"url=(https://[^\s]+)", line)
